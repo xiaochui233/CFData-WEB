@@ -5,6 +5,7 @@ import (
 	"embed"
 	"html"
 	"io/fs"
+	"mime"
 	"net/http"
 	"path"
 	"strings"
@@ -139,17 +140,34 @@ func serveIndex(w http.ResponseWriter, r *http.Request, fsys fs.FS, version stri
 
 // serveAsset 提供静态资源；assets/ 下为带哈希产物，使用长缓存 immutable。
 func serveAsset(w http.ResponseWriter, r *http.Request, fsys fs.FS, rel string, info fs.FileInfo) {
-	data, err := fs.ReadFile(fsys, rel)
+	data, err := fs.ReadFile(fsys, rel) // 读取静态资源文件
 	if err != nil {
-		http.NotFound(w, r)
+		http.NotFound(w, r) // 文件不存在时返回 404
 		return
 	}
+
 	if strings.HasPrefix(rel, "assets/") {
-		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // 带哈希资源使用长期缓存
 	} else {
-		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Cache-Control", "no-cache") // 普通资源不使用长期缓存
 	}
-	http.ServeContent(w, r, rel, info.ModTime(), bytes.NewReader(data))
+
+	ext := strings.ToLower(path.Ext(rel)) // 获取文件扩展名并转换为小写
+
+	switch ext {
+	case ".js", ".mjs":
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8") // 指定 JavaScript 类型
+	case ".css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8") // 指定 CSS 类型
+	case ".svg":
+		w.Header().Set("Content-Type", "image/svg+xml") // 指定 SVG 图片类型
+	default:
+		if contentType := mime.TypeByExtension(ext); contentType != "" {
+			w.Header().Set("Content-Type", contentType) // 其他文件使用系统识别的类型
+		}
+	}
+
+	http.ServeContent(w, r, rel, info.ModTime(), bytes.NewReader(data)) // 将资源内容发送给浏览器
 }
 
 // emptyFS 是 FS 解析失败时的安全兜底，所有路径均视为不存在。
